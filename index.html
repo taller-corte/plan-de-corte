@@ -80,6 +80,15 @@ table.ed td.n input{text-align:right}
 .fig .rt text{fill:var(--mute)}.fig .pn{font-weight:600}.fig .pd{opacity:.85}.fig .dm{fill:var(--mute)}
 .fig .cn text{fill:var(--onCut);font-weight:700}
 .nonum .cn{display:none}
+.fig .pc[data-j]{cursor:pointer}.fig .pc[data-j]:focus{outline:none}
+.fig .pc[data-j]:hover rect,.fig .pc[data-j]:focus-visible rect{stroke:var(--cut);stroke-width:3;stroke-opacity:1}
+.modal .box.pz{width:min(900px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.pzh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:6px}.pzh .hint{margin:2px 0 0}
+.pzfig svg{display:block;width:100%;height:auto;max-height:52vh}
+.pzfig .cota{fill:var(--mute)}
+.pzinfo{margin:12px 0 0;padding-left:20px}.pzinfo li{margin:2px 0}
+.pznav{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
+.pzmap svg{display:block;width:100%;max-width:440px;height:auto}
 .bd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,280px);gap:8px 32px;margin-top:12px}
 @media(max-width:760px){.bd{grid-template-columns:minmax(0,1fr)}}
 .bd h4{margin:0 0 6px;font-size:15px;color:var(--mute);font-weight:600}
@@ -223,6 +232,17 @@ textarea.in.nt{width:100%;min-height:72px;padding:8px 10px;border:1px solid var(
     <textarea id="mpText" placeholder="720 x 560 2 Lateral&#10;800 x 560 2 Techo y suelo&#10;768 x 540 3 Balda"></textarea>
     <p class="hint" id="mpInfo"></p>
     <div class="rowacts"><button class="btn pri" id="mpAdd">Añadir a la lista</button><button class="btn" id="mpRep">Sustituir la lista</button><button class="btn" id="mpCancel">Cancelar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="mPiece" hidden role="dialog" aria-modal="true" aria-labelledby="mpzT">
+  <div class="box pz">
+    <div class="pzh"><div><h2 id="mpzT"></h2><p class="hint" id="mpzS"></p></div><button class="x" id="mpzClose" aria-label="Cerrar">×</button></div>
+    <div class="fig pzfig" id="mpzFig"></div>
+    <ul class="pzinfo" id="mpzInfo"></ul>
+    <p class="lb" style="margin:14px 0 4px">Dónde está en el tablero</p>
+    <div class="pzmap" id="mpzMap"></div>
+    <div class="pznav"><button class="btn" id="mpzPrev">‹ Anterior</button><button class="btn" id="mpzNext">Siguiente ›</button></div>
   </div>
 </div>
 
@@ -528,7 +548,7 @@ function boardSVG(b,bi,info,inp){
   s+=`<text class="dm" x="${-pad*.38}" y="${W/2}" font-size="${fs*.9}" transform="rotate(-90 ${-pad*.38} ${W/2})">${fmt(W)} mm</text>`;
   info.pieces.forEach((n,j)=>{
     const p=inp.parts.find(q=>q.i===n.pid);
-    s+=`<g class="pc" style="animation-delay:${Math.min(j*25,600)}ms"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(p.name)} · ${fmt(n.w)} × ${fmt(n.h)} mm${n.rot?' (girada)':''}</title></rect>${svgLabel(n,p.name,fs)}</g>`;
+    s+=`<g class="pc" data-b="${bi}" data-j="${j}" tabindex="0" role="button" aria-label="Ver ${esc(p.name)} ${fmt(n.w)} por ${fmt(n.h)} en grande" style="animation-delay:${Math.min(j*25,600)}ms"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(p.name)} · ${fmt(n.w)} × ${fmt(n.h)} mm${n.rot?' (girada)':''}</title></rect>${svgLabel(n,p.name,fs)}</g>`;
   });
   let rl='';walk(b.root,n=>{if(!n.cut&&n.pid==null&&n.w>0&&n.h>0)rl+=svgLabel(n,null,fs*.8)});
   if(rl)s+=`<g class="rt">${rl}</g>`;
@@ -542,7 +562,7 @@ function boardSVG(b,bi,info,inp){
   });
   return s+`<g class="cn">${nums}</g></svg>`;
 }
-let showNums=true;
+let showNums=true,INFOS=[];
 function renderOut(){
   const out=$('#out');
   if(!R){
@@ -550,7 +570,7 @@ function renderOut(){
     $('#bPdf').disabled=true;return;
   }
   const inp=INP;$('#bPdf').disabled=!R.boards.length;
-  const infos=R.boards.map(b=>boardInfo(b,inp));
+  const infos=R.boards.map(b=>boardInfo(b,inp));INFOS=infos;
   const partArea=R.boards.reduce((s,b,i)=>s+infos[i].pieces.reduce((a,n)=>a+n.w*n.h,0),0);
   const util=R.area?partArea/R.area*100:0;
   let h=`<div class="stats">
@@ -561,7 +581,7 @@ function renderOut(){
   const miss={};for(const it of[...R.tooBig,...R.unplaced])miss[it.pid]=(miss[it.pid]||0)+1;
   if(R.tooBig.length){h+=`<div class="warn">No caben en ningún tablero: ${Object.keys(miss).filter(pid=>R.tooBig.some(t=>t.pid==pid)).map(pid=>esc(inp.parts.find(p=>p.i==pid).name)).join(', ')}. Revisa las medidas${inp.trim?' (y el refilado)':''}.</div>`}
   if(R.unplaced.length){h+=`<div class="warn">Faltan tableros: quedan ${R.unplaced.length} ${R.unplaced.length===1?'pieza':'piezas'} sin colocar. Aumenta la cantidad de tableros o deja la cantidad vacía.</div>`}
-  h+=`<div class="opts"><label class="chk"><input type="checkbox" id="oNums" ${showNums?'checked':''}> Ver números de corte en el plano</label><span class="hint" style="margin:0">Medidas de cada corte desde el borde izquierdo o superior del trozo.</span></div>`;
+  h+=`<div class="opts"><label class="chk"><input type="checkbox" id="oNums" ${showNums?'checked':''}> Ver números de corte en el plano</label><span class="hint" style="margin:0">Medidas de cada corte desde el borde izquierdo o superior del trozo. Pulsa una pieza para verla en grande.</span></div>`;
   R.boards.forEach((b,bi)=>{
     const info=infos[bi];
     h+=`<article class="board"><div class="bh"><h3>Tablero ${bi+1}${R.boards.length>1?' de '+R.boards.length:''}</h3><span>${esc(b.stock.name)} · ${fmt(b.stock.L)} × ${fmt(b.stock.W)} mm · ${info.pieces.length} piezas · ${info.cuts.length} cortes · ${fmt(info.util*100)} % aprovechado</span></div>
@@ -576,6 +596,57 @@ function renderOut(){
   out.innerHTML=h;
   $('#oNums').onchange=e=>{showNums=e.target.checked;document.querySelectorAll('.fig').forEach(f=>f.classList.toggle('nonum',!showNums))};
 }
+
+/* ---------- Pieza en grande ---------- */
+let pzCur=null;
+function pieceSVG(n,p){
+  const W=n.w,H=n.h,fs=Math.max(W,H)/16,thin=H<fs*5,padT=fs*2.4,padL=thin?fs*((fmt(H)+' mm').length*.56+2.2):fs*2.4,pad=fs*.6;
+  let s=`<svg viewBox="${-padL} ${-padT} ${W+padL+pad} ${H+padT+pad}" role="img" aria-label="${esc(p.name)}: ${fmt(W)} por ${fmt(H)} milímetros">`;
+  const yT=-padT*.42,xL=-fs*1.05,tk=fs*.35;
+  s+=`<g stroke="var(--mute)" stroke-width="1.2" vector-effect="non-scaling-stroke"><line x1="0" y1="${yT}" x2="${W}" y2="${yT}" vector-effect="non-scaling-stroke"/><line x1="0" y1="${yT-tk}" x2="0" y2="${yT+tk}" vector-effect="non-scaling-stroke"/><line x1="${W}" y1="${yT-tk}" x2="${W}" y2="${yT+tk}" vector-effect="non-scaling-stroke"/>`;
+  s+=`<line x1="${xL}" y1="0" x2="${xL}" y2="${H}" vector-effect="non-scaling-stroke"/><line x1="${xL-tk}" y1="0" x2="${xL+tk}" y2="0" vector-effect="non-scaling-stroke"/><line x1="${xL-tk}" y1="${H}" x2="${xL+tk}" y2="${H}" vector-effect="non-scaling-stroke"/></g>`;
+  s+=`<text class="cota" x="${W/2}" y="${yT-fs*.45}" font-size="${fs}">${fmt(W)} mm</text>`;
+  s+=thin?`<text class="cota" x="${xL-fs*.5}" y="${H/2+fs*.34}" font-size="${fs}" style="text-anchor:end">${fmt(H)} mm</text>`
+         :`<text class="cota" x="${xL-fs*.45}" y="${H/2}" font-size="${fs}" transform="rotate(-90 ${xL-fs*.45} ${H/2})">${fmt(H)} mm</text>`;
+  s+=`<rect x="0" y="0" width="${W}" height="${H}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".6" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+  return s+svgLabel({x:0,y:0,w:W,h:H},p.name,fs*1.5)+'</svg>';
+}
+function mapSVG(b,info,sel){
+  const L=b.stock.L,W=b.stock.W;
+  let s=`<svg viewBox="0 0 ${L} ${W}" role="img" aria-label="Situación de la pieza en el tablero"><rect x="0" y="0" width="${L}" height="${W}" fill="var(--board)" stroke="var(--edge)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  info.pieces.forEach(n=>{const on=n===sel;
+    s+=`<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="${on?`var(--p${n.pid%12})`:'var(--panel)'}" stroke="${on?'var(--cut)':'var(--edge)'}" stroke-width="${on?3:1}" vector-effect="non-scaling-stroke"/>`});
+  return s+'</svg>';
+}
+function openPiece(bi,j){
+  const b=R&&R.boards[bi],info=INFOS[bi],n=info&&info.pieces[j];if(!n)return;
+  const p=INP.parts.find(q=>q.i===n.pid);if(!p)return;
+  pzCur={bi,j};
+  const ci=info.cuts.findIndex(c=>c.kids&&c.kids.includes(n));
+  $('#mpzT').textContent=p.name;
+  $('#mpzS').textContent=`${fmt(n.w)} × ${fmt(n.h)} mm · Tablero ${bi+1}${R.boards.length>1?' de '+R.boards.length:''} · pieza ${j+1} de ${info.pieces.length}`;
+  $('#mpzFig').innerHTML=pieceSVG(n,p);
+  $('#mpzInfo').innerHTML=(n.rot?`<li><b>Girada</b>: en la lista está como ${fmt(p.L)} × ${fmt(p.W)} mm.</li>`:'')
+    +`<li>Posición: a <b>${fmt(n.x)} mm</b> del borde izquierdo y a <b>${fmt(n.y)} mm</b> del borde superior del tablero.</li>`
+    +(ci>=0?`<li>Sale en el <b>corte ${ci+1}</b>.</li>`:'');
+  $('#mpzMap').innerHTML=mapSVG(b,info,n);
+  const tot=R.boards.reduce((a,_,i)=>a+INFOS[i].pieces.length,0),idx=R.boards.slice(0,bi).reduce((a,_,i)=>a+INFOS[i].pieces.length,0)+j;
+  $('#mpzPrev').disabled=idx<=0;$('#mpzNext').disabled=idx>=tot-1;
+  $('#mPiece').hidden=false;$('#scrim').hidden=false;$('#mpzClose').focus();
+}
+function stepPiece(d){
+  if(!pzCur)return;let {bi,j}=pzCur;j+=d;
+  while(bi>=0&&bi<R.boards.length&&(j<0||j>=INFOS[bi].pieces.length)){if(j<0){bi--;if(bi>=0)j=INFOS[bi].pieces.length-1}else{bi++;j=0}}
+  if(bi>=0&&bi<R.boards.length)openPiece(bi,j);
+}
+function closePiece(){if($('#mPiece').hidden)return;$('#mPiece').hidden=true;if($('#drawer').hidden&&$('#mPaste').hidden)$('#scrim').hidden=true;
+  const g=pzCur&&document.querySelector(`.pc[data-b="${pzCur.bi}"][data-j="${pzCur.j}"]`);pzCur=null;if(g)g.focus()}
+$('#out').addEventListener('click',e=>{const g=e.target.closest('.pc[data-j]');if(g)openPiece(+g.dataset.b,+g.dataset.j)});
+$('#out').addEventListener('keydown',e=>{const g=e.target.closest&&e.target.closest('.pc[data-j]');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openPiece(+g.dataset.b,+g.dataset.j)}});
+$('#mpzClose').onclick=closePiece;$('#mpzPrev').onclick=()=>stepPiece(-1);$('#mpzNext').onclick=()=>stepPiece(1);
+$('#mPiece').addEventListener('click',e=>{if(e.target.id==='mPiece')closePiece()});
+$('#scrim').addEventListener('click',closePiece);
+document.addEventListener('keydown',e=>{if($('#mPiece').hidden)return;if(e.key==='Escape')closePiece();else if(e.key==='ArrowLeft')stepPiece(-1);else if(e.key==='ArrowRight')stepPiece(1)});
 
 /* ---------- Avisos ---------- */
 let tTimer=null,tUndo=null;
