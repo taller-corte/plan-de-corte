@@ -119,6 +119,13 @@ body.locked .top,body.locked .grid{display:none}
 .login .btn{width:100%;justify-content:center}
 .login .err{color:var(--bad);font-size:14px;margin:0;min-height:1.5em}
 .who{font-size:14px;opacity:.75;align-self:center;padding:0 4px}
+.sv .sv-i{grid-column:1;color:var(--mute);font-size:14px}.sv .sv-i em{font-style:normal;font-weight:600;color:var(--cut)}
+@media(max-width:480px){.sv{grid-template-columns:minmax(0,1fr)}.sv .ba{grid-column:1;grid-row:auto;flex-wrap:wrap}}
+textarea.in.nt{width:100%;min-height:72px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--field);font-size:16px;resize:vertical;display:block}
+.nota{border-left:3px solid var(--cut);background:var(--field);border-radius:0 6px 6px 0;padding:6px 10px;margin:0 0 8px}
+.nota small{display:block;color:var(--mute);font-size:13px}.nota p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.nota.mia{border-left-color:var(--edge)}
+#msList .chk{display:flex;min-height:44px;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body class="locked">
@@ -173,6 +180,15 @@ body.locked .top,body.locked .grid{display:none}
       <p class="hint">Pulsa Intro en una fila para saltar a la siguiente.</p>
     </div>
 
+    <div class="sec" id="secNotas" hidden>
+      <div class="sh"><h2>Notas</h2><span id="nInfo"></span></div>
+      <div id="nList"></div>
+      <label class="lb" for="nText">Nueva nota para tus compañeros</label>
+      <textarea class="in nt" id="nText" rows="2" maxlength="2000" placeholder="Ej.: Tablero 1 cortado. Falta el 2, el material está en la estantería B."></textarea>
+      <div class="rowacts"><button class="btn" id="nAdd">Añadir nota</button></div>
+      <p class="hint" id="nHint"></p>
+    </div>
+
     <div class="sec">
       <div class="sh"><h2>Ajustes de corte</h2></div>
       <div class="two">
@@ -207,6 +223,15 @@ body.locked .top,body.locked .grid{display:none}
     <textarea id="mpText" placeholder="720 x 560 2 Lateral&#10;800 x 560 2 Techo y suelo&#10;768 x 540 3 Balda"></textarea>
     <p class="hint" id="mpInfo"></p>
     <div class="rowacts"><button class="btn pri" id="mpAdd">Añadir a la lista</button><button class="btn" id="mpRep">Sustituir la lista</button><button class="btn" id="mpCancel">Cancelar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="mShare" hidden role="dialog" aria-modal="true" aria-labelledby="msT">
+  <div class="box">
+    <h2 id="msT">Compartir pedido</h2>
+    <p class="hint" id="msInfo">Marca los compañeros que podrán abrirlo, cambiarlo y dejar notas.</p>
+    <div id="msList"></div>
+    <div class="rowacts"><button class="btn pri" id="msOk">Guardar</button><button class="btn" id="msCancel">Cancelar</button></div>
   </div>
 </div>
 
@@ -451,7 +476,7 @@ function touched(nameOnly){
   if(nameOnly)return;
   clearTimeout(timer);timer=setTimeout(compute,300);
 }
-function saveDraft(){try{localStorage.setItem('corte.draft.'+ctx.uid,JSON.stringify(S))}catch(e){}}
+function saveDraft(){try{localStorage.setItem('corte.draft.'+ctx.uid,JSON.stringify(S))}catch(e){}if(ctx.alAbrir)ctx.alAbrir(S.id)}
 function compute(){
   const inp=readInput();
   const tot=inp.parts.reduce((s,p)=>s+p.qty,0);
@@ -573,7 +598,7 @@ function renderSaved(){
   $('#dNote').textContent=store.db?'Se guardan en tu cuenta: los verás desde cualquier dispositivo.':'Se guardan en este navegador.';
   $('#dList').innerHTML=l.length?l.map(p=>{
     const d=new Date(Number(p.fecha)||0);const r=p.resumen||{};
-    return`<div class="sv${p.id===S.id?' cur':''}" data-id="${esc(p.id)}"><b>${esc(p.nombre||'Sin nombre')}</b><span>${d.toLocaleDateString('es-ES',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})} · ${Number(r.piezas)||0} piezas · ${Number(r.tableros)||0} tab.</span><div class="ba"><button class="btn pri" data-open>Abrir</button><button class="btn" data-rm>Borrar</button></div></div>`}).join('')
+    return`<div class="sv${p.id===S.id?' cur':''}" data-id="${esc(p.id)}"><b>${esc(p.nombre||'Sin nombre')}</b><span>${d.toLocaleDateString('es-ES',{day:'numeric',month:'short'})} ${d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})} · ${Number(r.piezas)||0} piezas · ${Number(r.tableros)||0} tab.</span>${(p.info||p.nuevas)?`<span class="sv-i">${esc(p.info||'')}${p.info&&p.nuevas?' · ':''}${p.nuevas?`<em>${p.nuevas} ${p.nuevas===1?'nota nueva':'notas nuevas'}</em>`:''}</span>`:''}<div class="ba"><button class="btn pri" data-open>Abrir</button>${p.propio!==false&&store.db?'<button class="btn" data-share>Compartir</button>':''}<button class="btn" data-rm data-t="${p.propio===false?'Quitar':'Borrar'}">${p.propio===false?'Quitar':'Borrar'}</button></div></div>`}).join('')
     :`<div class="empty" style="padding:28px 16px"><p>${q?'Ningún pedido coincide.':'Aún no hay pedidos guardados. Pulsa «Guardar» con un pedido abierto.'}</p></div>`;
 }
 function openDrawer(){$('#drawer').hidden=false;$('#scrim').hidden=false;renderSaved();$('#dSearch').focus()}
@@ -587,10 +612,12 @@ $('#dList').addEventListener('click',async e=>{
     const prev=clone(S);S=normalize({...(p.datos||{}),id:p.id,nombre:p.nombre});
     dirty=false;renderInputs();lastKey='';compute();saveDraft();closeDrawer();
     toast('Abierto: '+(p.nombre||'pedido'),()=>{S=prev;renderInputs();lastKey='';compute();saveDraft()});
+  }else if(e.target.closest('[data-share]')){
+    if(ctx.compartir)ctx.compartir(id);
   }else if(e.target.closest('[data-rm]')){
     const b=e.target.closest('[data-rm]');
-    if(!b.classList.contains('del-yes')){b.classList.add('del-yes');b.textContent='¿Seguro?';setTimeout(()=>{if(b.isConnected){b.classList.remove('del-yes');b.textContent='Borrar'}},4000);return}
-    if(store.db){try{await store.db.collection('pedidos').doc(id).delete();toast('Pedido borrado')}catch(err){toast('No se pudo borrar. Inténtalo otra vez.')}}
+    if(!b.classList.contains('del-yes')){b.classList.add('del-yes');b.textContent='¿Seguro?';setTimeout(()=>{if(b.isConnected){b.classList.remove('del-yes');b.textContent=b.dataset.t||'Borrar'}},4000);return}
+    if(store.db){try{await store.db.collection('pedidos').doc(id).delete();toast(b.dataset.t==='Quitar'?'Quitado de tu lista':'Pedido borrado')}catch(err){toast('No se pudo borrar. Inténtalo otra vez.')}}
     else{store.list=store.list.filter(x=>x.id!==id);saveLocal(store.list);renderSaved();toast('Pedido borrado')}
     if(S.id===id)S.id=null;
   }
@@ -616,7 +643,8 @@ async function savePedido(){
     }
     dirty=false;saveDraft();
   }catch(err){
-    toast(err&&err.code==='quota_exceeded'?'No queda espacio: borra pedidos antiguos.':'No se pudo guardar. Inténtalo otra vez.');
+    if(err&&err.code==='cancelado')toast('No se ha guardado. Abre el pedido desde «Pedidos» para ver los cambios de tu compañero.');
+    else toast(err&&err.code==='quota_exceeded'?'No queda espacio: borra pedidos antiguos.':'No se pudo guardar. Inténtalo otra vez.');
   }finally{store.saving=false;$('#bSave').disabled=false}
 }
 $('#bSave').onclick=savePedido;
@@ -760,7 +788,7 @@ $('#bPdf').onclick=async()=>{
 /* ---------- Arranque ---------- */
 renderInputs();compute();renderSaved();
 if(ctx.db){
-  store.db=ctx.db;
+  store.db=ctx.db;ctx.toast=toast;if(ctx.alAbrir)ctx.alAbrir(S.id);
   $('#bOpen').addEventListener('click',()=>ctx.db.refresh().catch(()=>{}));
   ctx.db.collection('pedidos').orderBy('fecha','desc').limit(500).onSnapshot(snap=>{
     store.ready=true;store.list=snap.docs.map(d=>({id:d.id,...d.data()}));renderSaved();
