@@ -112,9 +112,28 @@ table.pl i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-
 .modal textarea{width:100%;min-height:200px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--field);font-size:16px;margin:8px 0}
 .del-yes{background:var(--bad)!important;border-color:var(--bad)!important;color:#fff!important}
 [hidden]{display:none!important}
+body.locked .top,body.locked .grid{display:none}
+.login{min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--head)}
+.login form{background:var(--bg);border-radius:12px;padding:24px;width:min(380px,100%);box-shadow:0 10px 40px #0005;display:grid;gap:14px}
+.login .brand{color:var(--ink)}.login .brand small{color:var(--mute);opacity:1}
+.login .btn{width:100%;justify-content:center}
+.login .err{color:var(--bad);font-size:14px;margin:0;min-height:1.5em}
+.who{font-size:14px;opacity:.75;align-self:center;padding:0 4px}
 </style>
 </head>
-<body>
+<body class="locked">
+<div class="login" id="login" hidden>
+  <form id="fLogin" autocomplete="on">
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#241c15"/><path fill="#f6efe4" d="M20 3l3 5-3 2-3-2zm0 34l-3-5 3-2 3 2zM3 20l5-3 2 3-2 3zm34 0l-5 3-2-3 2-3zM8 8l5.7 1.3-.6 3.5-3.5.6zm24 24l-5.7-1.3.6-3.5 3.5-.6zM32 8l-1.3 5.7-3.5-.6-.6-3.5zM8 32l1.3-5.7 3.5.6.6 3.5z"/><circle cx="20" cy="20" r="4" fill="#1f5fd6"/></svg>
+      <div><h1>Plan de corte</h1><small>Entra con tu usuario</small></div>
+    </div>
+    <div><label class="lb" for="lUser">Usuario</label><input class="in" id="lUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <div><label class="lb" for="lPass">Contraseña</label><input class="in" id="lPass" name="password" type="password" autocomplete="current-password" required></div>
+    <button class="btn pri" id="lGo" type="submit">Entrar</button>
+    <p class="err" id="lErr" role="alert"></p>
+  </form>
+</div>
 <header class="top">
   <div class="brand">
     <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#f6efe4"/><path fill="#241c15" d="M20 3l3 5-3 2-3-2zm0 34l-3-5 3-2 3 2zM3 20l5-3 2 3-2 3zm34 0l-5 3-2-3 2-3zM8 8l5.7 1.3-.6 3.5-3.5.6zm24 24l-5.7-1.3.6-3.5 3.5-.6zM32 8l-1.3 5.7-3.5-.6-.6-3.5zM8 32l1.3-5.7 3.5.6.6 3.5z"/><circle cx="20" cy="20" r="4" fill="#1f5fd6"/></svg>
@@ -125,6 +144,8 @@ table.pl i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-
     <button class="btn" id="bOpen">Pedidos <span class="badge" id="nSaved">0</span></button>
     <button class="btn" id="bSave">Guardar</button>
     <button class="btn pri" id="bPdf" hidden>Descargar PDF</button>
+    <span class="who" id="uName"></span>
+    <button class="btn" id="bOut">Salir</button>
   </div>
 </header>
 
@@ -191,8 +212,9 @@ table.pl i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-
 
 <div class="toast" id="toast" hidden><span id="tMsg"></span><button id="tUndo" hidden>Deshacer</button></div>
 
+<script src="supabase.min.js"></script>
 <script>
-{
+window.startApp=function(ctx){
 /*SOLVER*/
 const FITS=['baf','bssf','blsf','tl'];
 const SPLITS=['sla','lla','minA','maxA','sa','la','H','V'];
@@ -341,7 +363,7 @@ const SAMPLE={id:null,nombre:'Ejemplo – mueble bajo',sample:true,
 const blank=()=>({id:null,nombre:'',stocks:[{id:uid(),name:'Tablero',L:'2440',W:'1220',qty:''}],parts:[{id:uid(),name:'',L:'',W:'',qty:'1'}],kerf:'4',trim:'0',rotate:true});
 
 let S;
-try{const d=JSON.parse(localStorage.getItem('corte.draft')||'null');if(d&&Array.isArray(d.parts)&&Array.isArray(d.stocks))S=normalize(d)}catch(e){}
+try{const d=JSON.parse(localStorage.getItem('corte.draft.'+ctx.uid)||'null');if(d&&Array.isArray(d.parts)&&Array.isArray(d.stocks))S=normalize(d)}catch(e){}
 if(!S)S=clone(SAMPLE);
 
 function normalize(d){
@@ -429,7 +451,7 @@ function touched(nameOnly){
   if(nameOnly)return;
   clearTimeout(timer);timer=setTimeout(compute,300);
 }
-function saveDraft(){try{localStorage.setItem('corte.draft',JSON.stringify(S))}catch(e){}}
+function saveDraft(){try{localStorage.setItem('corte.draft.'+ctx.uid,JSON.stringify(S))}catch(e){}}
 function compute(){
   const inp=readInput();
   const tot=inp.parts.reduce((s,p)=>s+p.qty,0);
@@ -540,7 +562,7 @@ $('#tUndo').onclick=()=>{if(tUndo)tUndo();tUndo=null;$('#toast').hidden=true};
 const store={db:null,list:[],ready:false,saving:false};
 function loadLocal(){try{const l=JSON.parse(localStorage.getItem('corte.pedidos')||'[]');return Array.isArray(l)?l:[]}catch(e){return[]}}
 function saveLocal(l){try{localStorage.setItem('corte.pedidos',JSON.stringify(l));return true}catch(e){return false}}
-store.list=loadLocal();
+store.list=ctx.db?[]:loadLocal();
 function renderSaved(){
   $('#nSaved').textContent=store.list.length;
   if($('#drawer').hidden)return;
@@ -729,6 +751,13 @@ $('#bPdf').onclick=async()=>{
 
 /* ---------- Arranque ---------- */
 renderInputs();compute();renderSaved();
+if(ctx.db){
+  store.db=ctx.db;
+  $('#bOpen').addEventListener('click',()=>ctx.db.refresh().catch(()=>{}));
+  ctx.db.collection('pedidos').orderBy('fecha','desc').limit(500).onSnapshot(snap=>{
+    store.ready=true;store.list=snap.docs.map(d=>({id:d.id,...d.data()}));renderSaved();
+  },()=>{$('#dNote').textContent='No se pudieron cargar los pedidos. Comprueba la conexión y vuelve a abrir «Pedidos».'});
+}
 const cl=window.claude;
 if(!cl||typeof cl.use!=='function'){
   downloads={save:async({filename,data})=>{const url=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));const a=document.createElement('a');a.href=url;a.download=String(filename).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9 ._-]+/g,'-').replace(/\s+/g,' ').trim()||'plan-de-corte.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);return{status:'saved'}}};
@@ -744,7 +773,8 @@ if(!cl||typeof cl.use!=='function'){
     },()=>{clearTimeout(to);store.db=null;store.list=loadLocal();renderSaved()});
   }).catch(()=>{});
 }
-}
+};
 </script>
+<script src="auth.js"></script>
 </body>
 </html>
