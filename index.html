@@ -161,7 +161,7 @@ textarea.in.nt{width:100%;min-height:72px;padding:8px 10px;border:1px solid var(
     <div><h1>Plan de corte</h1><small>Optimizador de tableros para seccionadora</small></div>
   </div>
   <div class="acts">
-    <button class="btn" id="bNew">Nuevo</button>
+    <button class="btn" id="bNew" title="Vaciar todo y empezar un pedido de cero">Nuevo</button>
     <button class="btn" id="bOpen">Pedidos <span class="badge" id="nSaved">0</span></button>
     <button class="btn" id="bSave">Guardar</button>
     <button class="btn pri" id="bPdf" hidden>Descargar PDF</button>
@@ -410,16 +410,11 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const PAL=['#a9c9f2','#f4b59c','#b6dca4','#f2d37e','#cab4eb','#94d6d0','#f3a9c7','#d9c4a1','#a4b9d9','#e9c19b','#bdd98f','#d5a6a6'];
 
-const SAMPLE={id:null,nombre:'Ejemplo – mueble bajo',sample:true,
-  stocks:[{id:uid(),name:'Melamina blanca 19',L:'2440',W:'1220',qty:''}],
-  parts:[{id:uid(),name:'Lateral',L:'720',W:'560',qty:'2'},{id:uid(),name:'Techo y suelo',L:'800',W:'560',qty:'2'},
-    {id:uid(),name:'Balda',L:'762',W:'540',qty:'3'},{id:uid(),name:'Puerta',L:'716',W:'396',qty:'2'},{id:uid(),name:'Zócalo',L:'762',W:'100',qty:'2'}],
-  kerf:'4',trim:'0',rotate:true};
-const blank=()=>({id:null,nombre:'',stocks:[{id:uid(),name:'Tablero',L:'2440',W:'1220',qty:''}],parts:[{id:uid(),name:'',L:'',W:'',qty:'1'}],kerf:'4',trim:'0',rotate:true});
+const blank=()=>({id:null,nombre:'',stocks:[{id:uid(),name:'',L:'',W:'',qty:''}],parts:[{id:uid(),name:'',L:'',W:'',qty:'1'}],kerf:'4',trim:'0',rotate:true});
 
-let S;
-try{const d=JSON.parse(localStorage.getItem('corte.draft.'+ctx.uid)||'null');if(d&&Array.isArray(d.parts)&&Array.isArray(d.stocks))S=normalize(d)}catch(e){}
-if(!S)S=clone(SAMPLE);
+let S=blank(),borrador=null;
+const tieneDatos=d=>!!(String(d.nombre||'').trim()||(d.parts||[]).some(r=>String(r.L||'').trim()||String(r.W||'').trim()||String(r.name||'').trim()));
+try{const d=JSON.parse(localStorage.getItem('corte.draft.'+ctx.uid)||'null');if(d&&d._sinGuardar&&Array.isArray(d.parts)&&Array.isArray(d.stocks)&&tieneDatos(d))borrador=normalize(d)}catch(e){}
 
 function normalize(d){
   const str=v=>v==null?'':String(v);
@@ -506,7 +501,7 @@ function touched(nameOnly){
   if(nameOnly)return;
   clearTimeout(timer);timer=setTimeout(compute,300);
 }
-function saveDraft(){try{localStorage.setItem('corte.draft.'+ctx.uid,JSON.stringify(S))}catch(e){}if(ctx.alAbrir)ctx.alAbrir(S.id)}
+function saveDraft(){try{localStorage.setItem('corte.draft.'+ctx.uid,JSON.stringify({...S,_sinGuardar:dirty}))}catch(e){}if(ctx.alAbrir)ctx.alAbrir(S.id)}
 function compute(){
   const inp=readInput();
   const tot=inp.parts.reduce((s,p)=>s+p.qty,0);
@@ -669,9 +664,9 @@ document.addEventListener('keydown',e=>{if($('#mPiece').hidden)return;if(e.key==
 
 /* ---------- Avisos ---------- */
 let tTimer=null,tUndo=null;
-function toast(msg,undo){
-  $('#tMsg').textContent=msg;tUndo=undo||null;$('#tUndo').hidden=!undo;$('#toast').hidden=false;
-  clearTimeout(tTimer);tTimer=setTimeout(()=>{$('#toast').hidden=true;tUndo=null},undo?7000:3500);
+function toast(msg,undo,label,ms){
+  $('#tMsg').textContent=msg;tUndo=undo||null;$('#tUndo').hidden=!undo;$('#tUndo').textContent=label||'Deshacer';$('#toast').hidden=false;
+  clearTimeout(tTimer);tTimer=setTimeout(()=>{$('#toast').hidden=true;tUndo=null},ms||(undo?7000:3500));
 }
 $('#tUndo').onclick=()=>{if(tUndo)tUndo();tUndo=null;$('#toast').hidden=true};
 
@@ -743,9 +738,9 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeDrawer();closePaste()}
 });
 $('#bNew').onclick=()=>{
-  const prev=clone(S);S=blank();renderInputs();lastKey='';compute();saveDraft();dirty=false;
-  const f=document.querySelector('#tParts input[data-f="L"]');if(f)f.focus();
-  toast('Pedido nuevo',()=>{S=prev;renderInputs();lastKey='';compute();saveDraft()});
+  const prev=clone(S),prevDirty=dirty;S=blank();dirty=false;renderInputs();lastKey='';compute();saveDraft();
+  const f=document.querySelector('#tStocks input[data-f="name"]');if(f)f.focus();
+  toast('Todo vacío: empieza el pedido de cero',()=>{S=prev;dirty=prevDirty;renderInputs();lastKey='';compute();saveDraft()});
 };
 
 /* ---------- Pegar lista ---------- */
@@ -877,6 +872,8 @@ $('#bPdf').onclick=async()=>{
 
 /* ---------- Arranque ---------- */
 renderInputs();compute();renderSaved();
+if(borrador){const b=borrador;
+  toast('Tenías un pedido sin guardar'+(b.nombre.trim()?': «'+b.nombre.trim().slice(0,40)+'»':''),()=>{S=b;dirty=true;renderInputs();lastKey='';compute();saveDraft()},'Recuperar',20000)}
 if(ctx.db){
   store.db=ctx.db;ctx.toast=toast;if(ctx.alAbrir)ctx.alAbrir(S.id);
   $('#bOpen').addEventListener('click',()=>ctx.db.refresh().catch(()=>{}));
