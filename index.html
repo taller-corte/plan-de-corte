@@ -80,6 +80,11 @@ table.ed td.n input{text-align:right}
 .fig .rt text{fill:var(--mute)}.fig .pn{font-weight:600}.fig .pd{opacity:.85}.fig .dm{fill:var(--mute)}
 .fig .cn text{fill:var(--onCut);font-weight:700}
 .nonum .cn{display:none}
+.sh .unit{display:inline-flex;align-items:center;gap:6px}
+.unit button{min-height:32px;min-width:40px;padding:0 10px;border:1px solid var(--line);background:var(--field);color:var(--mute);font-size:14px;font-weight:600;cursor:pointer}
+.unit button[data-u=mm]{border-radius:6px 0 0 6px}.unit button[data-u=cm]{border-radius:0 6px 6px 0;margin-left:-7px}
+.unit button[aria-pressed=true]{background:var(--cut);border-color:var(--cut);color:var(--onCut)}
+.unit button:focus-visible{outline:3px solid var(--cut);outline-offset:1px}
 .fig .pc[data-j]{cursor:pointer}.fig .pc[data-j]:focus{outline:none}
 .fig .pc[data-j]:hover rect,.fig .pc[data-j]:focus-visible rect{stroke:var(--cut);stroke-width:3;stroke-opacity:1}
 .modal .box.pz{width:min(900px,100%);max-height:calc(100vh - 32px);overflow:auto}
@@ -174,7 +179,7 @@ textarea.in.nt{width:100%;min-height:72px;padding:8px 10px;border:1px solid var(
     </div>
 
     <div class="sec">
-      <div class="sh"><h2>Tablero</h2><span>medidas en mm</span></div>
+      <div class="sh"><h2>Tablero</h2><span class="unit" role="group" aria-label="Unidad de las medidas">medidas en <button type="button" data-u="mm" aria-pressed="true">mm</button><button type="button" data-u="cm" aria-pressed="false">cm</button></span></div>
       <table class="ed"><thead><tr><th>Material</th><th class="cL">Largo</th><th class="cW">Ancho</th><th class="cQ">Cant.</th><th class="cX"></th></tr></thead>
       <tbody id="tStocks"></tbody></table>
       <div class="rowacts"><button class="btn" id="addStock">+ Otro tablero</button></div>
@@ -396,6 +401,11 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(String(v??'').trim().replace(',','.'));return isFinite(n)?n:NaN};
 const fmt=n=>(Math.round(n*10)/10).toLocaleString('es-ES');
+let UNIT='mm';try{if(localStorage.getItem('corte.unidad')==='cm')UNIT='cm'}catch(e){}
+let U=UNIT;
+const fmtL=n=>fmt(UNIT==='cm'?n/10:n);
+const showLen=v=>{if(UNIT==='mm')return v;const n=num(v);return n>0?String(Math.round(n)/10).replace('.',','):v};
+const toMM=v=>{if(UNIT==='mm')return v;const n=num(v);return String(v).trim()!==''&&n>0?String(Math.round(n*100)/10):v};
 const uid=()=>Math.random().toString(36).slice(2,10);
 const clone=o=>JSON.parse(JSON.stringify(o));
 const PAL=['#a9c9f2','#f4b59c','#b6dca4','#f2d37e','#cab4eb','#94d6d0','#f3a9c7','#d9c4a1','#a4b9d9','#e9c19b','#bdd98f','#d5a6a6'];
@@ -425,8 +435,8 @@ function rowHTML(kind,r,i){
   const isP=kind==='parts';
   return `<tr data-k="${kind}" data-id="${r.id}">${isP?`<td class="sw"><i style="background:var(--p${i%12})"></i></td>`:''}
 <td><input class="in" data-f="name" value="${esc(r.name)}" placeholder="${isP?'Pieza '+(i+1):'Tablero '+(i+1)}" aria-label="Nombre" autocomplete="off"></td>
-<td class="n cL"><input class="in" data-f="L" inputmode="decimal" value="${esc(r.L)}" placeholder="Largo" aria-label="Largo en mm" autocomplete="off"></td>
-<td class="n cW"><input class="in" data-f="W" inputmode="decimal" value="${esc(r.W)}" placeholder="Ancho" aria-label="Ancho en mm" autocomplete="off"></td>
+<td class="n cL"><input class="in" data-f="L" inputmode="decimal" value="${esc(showLen(r.L))}" placeholder="Largo" aria-label="Largo en ${U}" autocomplete="off"></td>
+<td class="n cW"><input class="in" data-f="W" inputmode="decimal" value="${esc(showLen(r.W))}" placeholder="Ancho" aria-label="Ancho en ${U}" autocomplete="off"></td>
 <td class="n cQ"><input class="in" data-f="qty" inputmode="numeric" value="${esc(r.qty)}" placeholder="${isP?'1':'∞'}" aria-label="Cantidad" autocomplete="off"></td>
 <td class="cX"><button class="x" data-del aria-label="Quitar fila">×</button></td></tr>`;
 }
@@ -446,7 +456,7 @@ function validate(inp){
 function onRowInput(e){
   const inp=e.target;const tr=inp.closest('tr');if(!tr||!inp.dataset.f)return;
   const row=S[tr.dataset.k].find(r=>r.id===tr.dataset.id);if(!row)return;
-  row[inp.dataset.f]=inp.value;validate(inp);touched();
+  const f=inp.dataset.f;row[f]=(f==='L'||f==='W')?toMM(inp.value):inp.value;validate(inp);touched();
 }
 function addRow(kind,focusField){
   const r=kind==='parts'?{id:uid(),name:'',L:'',W:'',qty:'1'}:{id:uid(),name:'',L:'2440',W:'1220',qty:''};
@@ -516,8 +526,8 @@ function compute(){
 /* ---------- Resultado ---------- */
 function describe(n,inp){
   if(!n)return'sobra menos que la sierra';
-  if(n.pid!=null)return inp.parts.find(p=>p.i===n.pid).name+' '+fmt(n.w)+'×'+fmt(n.h);
-  return(n.cut?'trozo ':'retal ')+fmt(n.w)+'×'+fmt(n.h);
+  if(n.pid!=null)return inp.parts.find(p=>p.i===n.pid).name+' '+fmtL(n.w)+'×'+fmtL(n.h);
+  return(n.cut?'trozo ':'retal ')+fmtL(n.w)+'×'+fmtL(n.h);
 }
 function boardInfo(b,inp){
   const cuts=[],pieces=[],rets=[];
@@ -526,7 +536,7 @@ function boardInfo(b,inp){
   return{cuts,pieces,rets:rets.filter(n=>Math.min(n.w,n.h)>=100).sort((a,b)=>b.w*b.h-a.w*a.h),util:used/(b.stock.L*b.stock.W)};
 }
 function svgLabel(n,name,fs){
-  const dims=fmt(n.w)+'×'+fmt(n.h),cw=.5;
+  const dims=fmtL(n.w)+'×'+fmtL(n.h),cw=.5;
   const fit=(W,H)=>{for(const f of[fs,fs*.78,fs*.6]){
     if(name&&H>=f*2.7&&Math.max(name.length,dims.length*.92)*f*cw<=W*.9)return{f,two:true};
     if(H>=f*1.35&&dims.length*f*cw<=W*.9)return{f,two:false}}return null};
@@ -544,11 +554,11 @@ function boardSVG(b,bi,info,inp){
 <defs><pattern id="h${bi}" patternUnits="userSpaceOnUse" width="${hs}" height="${hs}" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${hs}" stroke="var(--hatch)" stroke-width="${hs*.18}"/></pattern></defs>
 <rect x="0" y="0" width="${L}" height="${W}" fill="var(--board)" stroke="var(--edge)" stroke-width="2" vector-effect="non-scaling-stroke"/>
 <rect x="0" y="0" width="${L}" height="${W}" fill="url(#h${bi})" opacity=".55"/>`;
-  s+=`<text class="dm" x="${L/2}" y="${-pad*.38}" font-size="${fs*.9}">${fmt(L)} mm</text>`;
-  s+=`<text class="dm" x="${-pad*.38}" y="${W/2}" font-size="${fs*.9}" transform="rotate(-90 ${-pad*.38} ${W/2})">${fmt(W)} mm</text>`;
+  s+=`<text class="dm" x="${L/2}" y="${-pad*.38}" font-size="${fs*.9}">${fmtL(L)} ${U}</text>`;
+  s+=`<text class="dm" x="${-pad*.38}" y="${W/2}" font-size="${fs*.9}" transform="rotate(-90 ${-pad*.38} ${W/2})">${fmtL(W)} ${U}</text>`;
   info.pieces.forEach((n,j)=>{
     const p=inp.parts.find(q=>q.i===n.pid);
-    s+=`<g class="pc" data-b="${bi}" data-j="${j}" tabindex="0" role="button" aria-label="Ver ${esc(p.name)} ${fmt(n.w)} por ${fmt(n.h)} en grande" style="animation-delay:${Math.min(j*25,600)}ms"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(p.name)} · ${fmt(n.w)} × ${fmt(n.h)} mm${n.rot?' (girada)':''}</title></rect>${svgLabel(n,p.name,fs)}</g>`;
+    s+=`<g class="pc" data-b="${bi}" data-j="${j}" tabindex="0" role="button" aria-label="Ver ${esc(p.name)} ${fmtL(n.w)} por ${fmtL(n.h)} en grande" style="animation-delay:${Math.min(j*25,600)}ms"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(p.name)} · ${fmtL(n.w)} × ${fmtL(n.h)} ${U}${n.rot?' (girada)':''}</title></rect>${svgLabel(n,p.name,fs)}</g>`;
   });
   let rl='';walk(b.root,n=>{if(!n.cut&&n.pid==null&&n.w>0&&n.h>0)rl+=svgLabel(n,null,fs*.8)});
   if(rl)s+=`<g class="rt">${rl}</g>`;
@@ -584,30 +594,39 @@ function renderOut(){
   h+=`<div class="opts"><label class="chk"><input type="checkbox" id="oNums" ${showNums?'checked':''}> Ver números de corte en el plano</label><span class="hint" style="margin:0">Medidas de cada corte desde el borde izquierdo o superior del trozo. Pulsa una pieza para verla en grande.</span></div>`;
   R.boards.forEach((b,bi)=>{
     const info=infos[bi];
-    h+=`<article class="board"><div class="bh"><h3>Tablero ${bi+1}${R.boards.length>1?' de '+R.boards.length:''}</h3><span>${esc(b.stock.name)} · ${fmt(b.stock.L)} × ${fmt(b.stock.W)} mm · ${info.pieces.length} piezas · ${info.cuts.length} cortes · ${fmt(info.util*100)} % aprovechado</span></div>
+    h+=`<article class="board"><div class="bh"><h3>Tablero ${bi+1}${R.boards.length>1?' de '+R.boards.length:''}</h3><span>${esc(b.stock.name)} · ${fmtL(b.stock.L)} × ${fmtL(b.stock.W)} ${U} · ${info.pieces.length} piezas · ${info.cuts.length} cortes · ${fmt(info.util*100)} % aprovechado</span></div>
 <div class="fig ${showNums?'':'nonum'}">${boardSVG(b,bi,info,inp)}</div>
 <div class="bd"><div><h4>Orden de cortes</h4>${inp.trim?`<p class="hint" style="margin:0 0 6px">Antes de empezar: refila ${fmt(inp.trim)} mm en cada borde.</p>`:''}<ol class="cuts">${info.cuts.map((n,j)=>{
       const c=n.cut,m=c.at-(c.o==='V'?n.x:n.y);
-      return`<li><b class="n">${j+1}</b><div>Trozo ${fmt(n.w)}×${fmt(n.h)}: corte ${c.o==='V'?'vertical':'horizontal'} a <span class="m">${fmt(m)} mm</span><br><span class="r">Salen: ${esc(describe(n.kids[0],inp))} · ${esc(describe(n.kids[1],inp))}</span></div></li>`}).join('')||'<li><b class="n">–</b><div>No hace falta cortar.</div></li>'}</ol></div>
-<div><h4>Retales aprovechables</h4><ul class="ret">${info.rets.length?info.rets.map(n=>`<li>${fmt(n.w)} × ${fmt(n.h)} mm</li>`).join(''):'<li>Ninguno mayor de 10 cm</li>'}</ul></div></div></article>`;
+      return`<li><b class="n">${j+1}</b><div>Trozo ${fmtL(n.w)}×${fmtL(n.h)}: corte ${c.o==='V'?'vertical':'horizontal'} a <span class="m">${fmtL(m)} ${U}</span><br><span class="r">Salen: ${esc(describe(n.kids[0],inp))} · ${esc(describe(n.kids[1],inp))}</span></div></li>`}).join('')||'<li><b class="n">–</b><div>No hace falta cortar.</div></li>'}</ol></div>
+<div><h4>Retales aprovechables</h4><ul class="ret">${info.rets.length?info.rets.map(n=>`<li>${fmtL(n.w)} × ${fmtL(n.h)} ${U}</li>`).join(''):'<li>Ninguno mayor de 10 cm</li>'}</ul></div></div></article>`;
   });
   const placed={};R.boards.forEach((b,i)=>infos[i].pieces.forEach(n=>{(placed[n.pid]=placed[n.pid]||new Set()).add(i+1)}));
-  h+=`<article class="board"><div class="bh"><h3>Lista de piezas</h3></div><div class="scroll"><table class="pl stack"><thead><tr><th>Pieza</th><th class="num">Largo</th><th class="num">Ancho</th><th class="num">Cant.</th><th>Tablero</th></tr></thead><tbody>${inp.parts.map(p=>`<tr><td><i style="background:var(--p${p.i%12})"></i>${esc(p.name)}</td><td class="num">${fmt(p.L)}</td><td class="num">${fmt(p.W)}</td><td class="num">${p.qty}</td><td>${placed[p.i]?[...placed[p.i]].join(', '):''}${miss[p.i]?` <span style="color:var(--bad)">faltan ${miss[p.i]}</span>`:''}</td></tr>`).join('')}</tbody></table></div></article>`;
+  h+=`<article class="board"><div class="bh"><h3>Lista de piezas</h3></div><div class="scroll"><table class="pl stack"><thead><tr><th>Pieza</th><th class="num">Largo (${U})</th><th class="num">Ancho (${U})</th><th class="num">Cant.</th><th>Tablero</th></tr></thead><tbody>${inp.parts.map(p=>`<tr><td><i style="background:var(--p${p.i%12})"></i>${esc(p.name)}</td><td class="num">${fmtL(p.L)}</td><td class="num">${fmtL(p.W)}</td><td class="num">${p.qty}</td><td>${placed[p.i]?[...placed[p.i]].join(', '):''}${miss[p.i]?` <span style="color:var(--bad)">faltan ${miss[p.i]}</span>`:''}</td></tr>`).join('')}</tbody></table></div></article>`;
   out.innerHTML=h;
   $('#oNums').onchange=e=>{showNums=e.target.checked;document.querySelectorAll('.fig').forEach(f=>f.classList.toggle('nonum',!showNums))};
 }
 
+/* ---------- Unidad de las medidas ---------- */
+function setUnit(u){
+  UNIT=U=u==='cm'?'cm':'mm';try{localStorage.setItem('corte.unidad',UNIT)}catch(e){}
+  document.querySelectorAll('.unit button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.u===UNIT)));
+  renderInputs();renderOut();
+}
+document.querySelectorAll('.unit button').forEach(b=>b.onclick=()=>{if(b.dataset.u!==UNIT){setUnit(b.dataset.u);toast(UNIT==='cm'?'Medidas en centímetros':'Medidas en milímetros')}});
+document.querySelectorAll('.unit button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.u===UNIT)));
+
 /* ---------- Pieza en grande ---------- */
 let pzCur=null;
 function pieceSVG(n,p){
-  const W=n.w,H=n.h,fs=Math.max(W,H)/16,thin=H<fs*5,padT=fs*2.4,padL=thin?fs*((fmt(H)+' mm').length*.56+2.2):fs*2.4,pad=fs*.6;
-  let s=`<svg viewBox="${-padL} ${-padT} ${W+padL+pad} ${H+padT+pad}" role="img" aria-label="${esc(p.name)}: ${fmt(W)} por ${fmt(H)} milímetros">`;
+  const W=n.w,H=n.h,fs=Math.max(W,H)/16,thin=H<fs*5,padT=fs*2.4,padL=thin?fs*((fmtL(H)+' '+U).length*.56+2.2):fs*2.4,pad=fs*.6;
+  let s=`<svg viewBox="${-padL} ${-padT} ${W+padL+pad} ${H+padT+pad}" role="img" aria-label="${esc(p.name)}: ${fmtL(W)} por ${fmtL(H)} milímetros">`;
   const yT=-padT*.42,xL=-fs*1.05,tk=fs*.35;
   s+=`<g stroke="var(--mute)" stroke-width="1.2" vector-effect="non-scaling-stroke"><line x1="0" y1="${yT}" x2="${W}" y2="${yT}" vector-effect="non-scaling-stroke"/><line x1="0" y1="${yT-tk}" x2="0" y2="${yT+tk}" vector-effect="non-scaling-stroke"/><line x1="${W}" y1="${yT-tk}" x2="${W}" y2="${yT+tk}" vector-effect="non-scaling-stroke"/>`;
   s+=`<line x1="${xL}" y1="0" x2="${xL}" y2="${H}" vector-effect="non-scaling-stroke"/><line x1="${xL-tk}" y1="0" x2="${xL+tk}" y2="0" vector-effect="non-scaling-stroke"/><line x1="${xL-tk}" y1="${H}" x2="${xL+tk}" y2="${H}" vector-effect="non-scaling-stroke"/></g>`;
-  s+=`<text class="cota" x="${W/2}" y="${yT-fs*.45}" font-size="${fs}">${fmt(W)} mm</text>`;
-  s+=thin?`<text class="cota" x="${xL-fs*.5}" y="${H/2+fs*.34}" font-size="${fs}" style="text-anchor:end">${fmt(H)} mm</text>`
-         :`<text class="cota" x="${xL-fs*.45}" y="${H/2}" font-size="${fs}" transform="rotate(-90 ${xL-fs*.45} ${H/2})">${fmt(H)} mm</text>`;
+  s+=`<text class="cota" x="${W/2}" y="${yT-fs*.45}" font-size="${fs}">${fmtL(W)} ${U}</text>`;
+  s+=thin?`<text class="cota" x="${xL-fs*.5}" y="${H/2+fs*.34}" font-size="${fs}" style="text-anchor:end">${fmtL(H)} ${U}</text>`
+         :`<text class="cota" x="${xL-fs*.45}" y="${H/2}" font-size="${fs}" transform="rotate(-90 ${xL-fs*.45} ${H/2})">${fmtL(H)} ${U}</text>`;
   s+=`<rect x="0" y="0" width="${W}" height="${H}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".6" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
   return s+svgLabel({x:0,y:0,w:W,h:H},p.name,fs*1.5)+'</svg>';
 }
@@ -624,10 +643,10 @@ function openPiece(bi,j){
   pzCur={bi,j};
   const ci=info.cuts.findIndex(c=>c.kids&&c.kids.includes(n));
   $('#mpzT').textContent=p.name;
-  $('#mpzS').textContent=`${fmt(n.w)} × ${fmt(n.h)} mm · Tablero ${bi+1}${R.boards.length>1?' de '+R.boards.length:''} · pieza ${j+1} de ${info.pieces.length}`;
+  $('#mpzS').textContent=`${fmtL(n.w)} × ${fmtL(n.h)} ${U} · Tablero ${bi+1}${R.boards.length>1?' de '+R.boards.length:''} · pieza ${j+1} de ${info.pieces.length}`;
   $('#mpzFig').innerHTML=pieceSVG(n,p);
-  $('#mpzInfo').innerHTML=(n.rot?`<li><b>Girada</b>: en la lista está como ${fmt(p.L)} × ${fmt(p.W)} mm.</li>`:'')
-    +`<li>Posición: a <b>${fmt(n.x)} mm</b> del borde izquierdo y a <b>${fmt(n.y)} mm</b> del borde superior del tablero.</li>`
+  $('#mpzInfo').innerHTML=(n.rot?`<li><b>Girada</b>: en la lista está como ${fmtL(p.L)} × ${fmtL(p.W)} ${U}.</li>`:'')
+    +`<li>Posición: a <b>${fmtL(n.x)} ${U}</b> del borde izquierdo y a <b>${fmtL(n.y)} ${U}</b> del borde superior del tablero.</li>`
     +(ci>=0?`<li>Sale en el <b>corte ${ci+1}</b>.</li>`:'');
   $('#mpzMap').innerHTML=mapSVG(b,info,n);
   const tot=R.boards.reduce((a,_,i)=>a+INFOS[i].pieces.length,0),idx=R.boards.slice(0,bi).reduce((a,_,i)=>a+INFOS[i].pieces.length,0)+j;
@@ -737,12 +756,12 @@ function parseList(txt){
     const toks=line.replace(/(\d)\s*[x×*]\s*(?=\d)/gi,'$1 ').split(/[\s;\t|]+/).filter(Boolean);
     const nums=[],name=[];
     for(const t of toks){
-      const c=t.replace(/(mm|uds?\.?|u\.?)$/i,'');
+      const c=t.replace(/(mm|cm|uds?\.?|u\.?)$/i,'');
       if(/^\d+(?:[.,]\d+)?$/.test(c)&&nums.length<3)nums.push(c);
-      else if(!/^(x|×|\*|mm|uds?\.?|unidades?|de)$/i.test(t))name.push(t);
+      else if(!/^(x|×|\*|mm|cm|uds?\.?|unidades?|de)$/i.test(t))name.push(t);
     }
     if(nums.length<2)continue;
-    out.push({id:uid(),name:name.join(' ').slice(0,80),L:nums[0].replace('.',','),W:nums[1].replace('.',','),qty:nums[2]?String(Math.max(1,Math.floor(num(nums[2])))):'1'});
+    out.push({id:uid(),name:name.join(' ').slice(0,80),L:toMM(nums[0].replace('.',',')),W:toMM(nums[1].replace('.',',')),qty:nums[2]?String(Math.max(1,Math.floor(num(nums[2])))):'1'});
   }
   return out;
 }
@@ -781,15 +800,15 @@ async function buildPDF(){
   R.boards.forEach((b,bi)=>{
     if(bi)doc.addPage();
     const info=boardInfo(b,inp),L=b.stock.L,W=b.stock.W;
-    head(`Tablero ${bi+1} de ${nb} · ${b.stock.name} ${fmt(L)}×${fmt(W)} mm · ${info.pieces.length} piezas · ${info.cuts.length} cortes · ${fmt(info.util*100)} % aprovechado · sierra ${fmt(inp.kerf)} mm${inp.trim?' · refilado '+fmt(inp.trim)+' mm':''}`);
+    head(`Tablero ${bi+1} de ${nb} · ${b.stock.name} ${fmtL(L)}×${fmtL(W)} ${U} · ${info.pieces.length} piezas · ${info.cuts.length} cortes · ${fmt(info.util*100)} % aprovechado · sierra ${fmt(inp.kerf)} mm${inp.trim?' · refilado '+fmt(inp.trim)+' mm':''}`);
     const nl=info.cuts.length+(inp.trim?1:0)+(info.rets.length?1:0),need=Math.ceil(nl/3)*8.2+14;
     const top=M+19,maxW=PW-2*M-8,maxH=Math.max(70,Math.min(PH-top-30,PH-top-M-need)),sc=Math.min(maxW/L,maxH/W),ox=M+8,oy=top;
-    doc.setFontSize(8);doc.setTextColor(100,95,88);doc.text(fmt(L)+' mm',ox+L*sc/2,oy-2,{align:'center'});doc.text(fmt(W)+' mm',ox-2,oy+W*sc/2,{angle:90,align:'center'});
+    doc.setFontSize(8);doc.setTextColor(100,95,88);doc.text(fmtL(L)+' '+U,ox+L*sc/2,oy-2,{align:'center'});doc.text(fmtL(W)+' '+U,ox-2,oy+W*sc/2,{angle:90,align:'center'});
     doc.setFillColor(236,215,176);doc.setDrawColor(168,135,90);doc.setLineWidth(.3);doc.rect(ox,oy,L*sc,W*sc,'FD');
     walk(b.root,n=>{if(!n.cut&&n.pid==null){doc.setFillColor(226,205,166);doc.rect(ox+n.x*sc,oy+n.y*sc,n.w*sc,n.h*sc,'F')}});
     doc.setFont('helvetica','normal');doc.setTextColor(110,100,85);
     walk(b.root,n=>{if(n.cut||n.pid!=null||!(n.w>0&&n.h>0))return;
-      const x=ox+n.x*sc,y=oy+n.y*sc,w=n.w*sc,h=n.h*sc,dims=fmt(n.w)+'×'+fmt(n.h);
+      const x=ox+n.x*sc,y=oy+n.y*sc,w=n.w*sc,h=n.h*sc,dims=fmtL(n.w)+'×'+fmtL(n.h);
       for(const fsz of[7.5,6]){doc.setFontSize(fsz);const lh=fsz*.36,tw=doc.getTextWidth(dims);
         if(h>=lh*1.4&&tw<w*.92){doc.text(dims,x+w/2,y+h/2+lh*.35,{align:'center'});return}
         if(h>w*1.2&&w>=lh*1.4&&tw<h*.92){doc.text(dims,x+w/2+lh*.35,y+h/2,{angle:90,align:'center'});return}}});
@@ -797,7 +816,7 @@ async function buildPDF(){
       const p=inp.parts.find(q=>q.i===n.pid);const [r,g,bl]=hex(PAL[n.pid%12]);
       const x=ox+n.x*sc,y=oy+n.y*sc,w=n.w*sc,h=n.h*sc;
       doc.setFillColor(r,g,bl);doc.setDrawColor(60,55,50);doc.setLineWidth(.2);doc.rect(x,y,w,h,'FD');
-      const dims=fmt(n.w)+'×'+fmt(n.h),nm=pdfTxt(p.name);doc.setTextColor(28,26,23);
+      const dims=fmtL(n.w)+'×'+fmtL(n.h),nm=pdfTxt(p.name);doc.setTextColor(28,26,23);
       const tryFit=(Wd,Hd,rot)=>{for(const fsz of[9,7.5,6]){doc.setFontSize(fsz);const lh=fsz*.36;
         if(Hd>=lh*2.6&&doc.getTextWidth(nm)<Wd*.92&&doc.getTextWidth(dims)<Wd*.92){
           if(rot){doc.setFont('helvetica','bold');doc.text(nm,x+w/2-lh*.25,y+h/2,{angle:90,align:'center'});doc.setFont('helvetica','normal');doc.text(dims,x+w/2+lh*1.05,y+h/2,{angle:90,align:'center'})}
@@ -817,9 +836,9 @@ async function buildPDF(){
     let y=oy+W*sc+8;const colW=(PW-2*M-10)/3;let col=0;const y0=y;
     doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(28,26,23);doc.text('Orden de cortes (medida desde el borde izquierdo o superior del trozo)',M,y);y+=5;
     let yy=y;const startY=y;
-    const lines=info.cuts.map((n,j)=>{const c=n.cut,m=c.at-(c.o==='V'?n.x:n.y);return[`${j+1}. Trozo ${fmt(n.w)}×${fmt(n.h)}: ${c.o==='V'?'vertical':'horizontal'} a ${fmt(m)} mm`,`    Salen: ${describe(n.kids[0],inp)} · ${describe(n.kids[1],inp)}`]});
+    const lines=info.cuts.map((n,j)=>{const c=n.cut,m=c.at-(c.o==='V'?n.x:n.y);return[`${j+1}. Trozo ${fmtL(n.w)}×${fmtL(n.h)}: ${c.o==='V'?'vertical':'horizontal'} a ${fmtL(m)} ${U}`,`    Salen: ${describe(n.kids[0],inp)} · ${describe(n.kids[1],inp)}`]});
     if(inp.trim)lines.unshift([`Refilar ${fmt(inp.trim)} mm en cada borde antes de empezar`,'']);
-    if(info.rets.length)lines.push([`Retales: ${info.rets.slice(0,6).map(n=>fmt(n.w)+'×'+fmt(n.h)).join(', ')}`,'']);
+    if(info.rets.length)lines.push([`Retales: ${info.rets.slice(0,6).map(n=>fmtL(n.w)+'×'+fmtL(n.h)).join(', ')}`,'']);
     for(const [a,bq] of lines){
       if(yy>PH-M-6){col++;yy=startY;if(col>2){doc.addPage();head(`Tablero ${bi+1} de ${nb} · orden de cortes (continuación)`);col=0;yy=M+19}}
       const x=M+col*(colW+5);
@@ -830,13 +849,13 @@ async function buildPDF(){
   doc.addPage();head(`Resumen · ${nb} ${nb===1?'tablero':'tableros'} · ${R.cuts} cortes · ${fmt(R.len/1000)} m de corte`);
   let y=M+20;doc.setFontSize(10);doc.setFont('helvetica','bold');doc.setTextColor(28,26,23);
   const cols=[M,M+110,M+140,M+170,M+195];
-  ['Pieza','Largo','Ancho','Cant.','Tablero'].forEach((t,i)=>doc.text(t,cols[i],y));y+=2;doc.setLineWidth(.3);doc.line(M,y,PW-M,y);y+=5;
+  ['Pieza','Largo ('+U+')','Ancho ('+U+')','Cant.','Tablero'].forEach((t,i)=>doc.text(t,cols[i],y));y+=2;doc.setLineWidth(.3);doc.line(M,y,PW-M,y);y+=5;
   doc.setFont('helvetica','normal');
   const infos=R.boards.map(b=>boardInfo(b,inp));const placed={};infos.forEach((f,i)=>f.pieces.forEach(n=>{(placed[n.pid]=placed[n.pid]||new Set()).add(i+1)}));
   for(const p of inp.parts){
     if(y>PH-M){doc.addPage();head('Resumen (continuación)');y=M+20}
     const [r,g,bl]=hex(PAL[p.i%12]);doc.setFillColor(r,g,bl);doc.rect(M,y-3,3,3.4,'F');
-    doc.text(pdfTxt(p.name),M+5,y);doc.text(fmt(p.L),cols[1],y);doc.text(fmt(p.W),cols[2],y);doc.text(String(p.qty),cols[3],y);doc.text(placed[p.i]?[...placed[p.i]].join(', '):'-',cols[4],y);y+=6;
+    doc.text(pdfTxt(p.name),M+5,y);doc.text(fmtL(p.L),cols[1],y);doc.text(fmtL(p.W),cols[2],y);doc.text(String(p.qty),cols[3],y);doc.text(placed[p.i]?[...placed[p.i]].join(', '):'-',cols[4],y);y+=6;
   }
   if(R.unplaced.length||R.tooBig.length){y+=4;doc.setTextColor(180,35,24);doc.setFont('helvetica','bold');doc.text(`Atención: ${R.unplaced.length+R.tooBig.length} piezas sin colocar.`,M,y)}
   return doc.output('blob');
