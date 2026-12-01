@@ -1,0 +1,25 @@
+# Llama a Supabase dos veces por semana para que no pause el proyecto por inactividad.
+name: Mantener Supabase activo
+
+on:
+  schedule:
+    - cron: "17 6 * * 1,4"   # lunes y jueves, 06:17 UTC
+  workflow_dispatch:         # permite lanzarla a mano desde la pestaña Actions
+
+permissions:
+  actions: write             # solo para el último paso (evitar que GitHub la desactive)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Avisar a Supabase
+        run: |
+          curl -fsS --retry 3 --retry-delay 20 -X POST \
+            "https://mjnzksbdebijqxcwqnxa.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_2ms95xo1tt5SO2y-iwHNlQ_0EIbJa1e" \
+            -H "Content-Type: application/json" -d '{}'
+      - name: Evitar que GitHub desactive esta tarea tras 60 días sin cambios
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/mantener-activo.yml/enable"

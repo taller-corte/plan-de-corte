@@ -77,7 +77,7 @@ table.ed td.n input{text-align:right}
 .fig .pc{animation:in .35s ease-out both}@keyframes in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.fig .pc{animation:none}}
 .fig text{font-family:"Barlow Condensed",Barlow,sans-serif;text-anchor:middle;fill:var(--ink)}
-.fig .pn{font-weight:600}.fig .pd{opacity:.85}.fig .dm{fill:var(--mute)}
+.fig .rt text{fill:var(--mute)}.fig .pn{font-weight:600}.fig .pd{opacity:.85}.fig .dm{fill:var(--mute)}
 .fig .cn text{fill:var(--onCut);font-weight:700}
 .nonum .cn{display:none}
 .bd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,280px);gap:8px 32px;margin-top:12px}
@@ -505,6 +505,8 @@ function boardSVG(b,bi,info,inp){
     const p=inp.parts.find(q=>q.i===n.pid);
     s+=`<g class="pc" style="animation-delay:${Math.min(j*25,600)}ms"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="var(--p${n.pid%12})" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1" vector-effect="non-scaling-stroke"><title>${esc(p.name)} · ${fmt(n.w)} × ${fmt(n.h)} mm${n.rot?' (girada)':''}</title></rect>${svgLabel(n,p.name,fs)}</g>`;
   });
+  let rl='';walk(b.root,n=>{if(!n.cut&&n.pid==null&&n.w>0&&n.h>0)rl+=svgLabel(n,null,fs*.8)});
+  if(rl)s+=`<g class="rt">${rl}</g>`;
   let nums='';
   info.cuts.forEach((n,j)=>{
     const c=n.cut;let x1,y1,x2,y2,cx,cy;
@@ -686,6 +688,12 @@ async function buildPDF(){
     doc.setFontSize(8);doc.setTextColor(100,95,88);doc.text(fmt(L)+' mm',ox+L*sc/2,oy-2,{align:'center'});doc.text(fmt(W)+' mm',ox-2,oy+W*sc/2,{angle:90,align:'center'});
     doc.setFillColor(236,215,176);doc.setDrawColor(168,135,90);doc.setLineWidth(.3);doc.rect(ox,oy,L*sc,W*sc,'FD');
     walk(b.root,n=>{if(!n.cut&&n.pid==null){doc.setFillColor(226,205,166);doc.rect(ox+n.x*sc,oy+n.y*sc,n.w*sc,n.h*sc,'F')}});
+    doc.setFont('helvetica','normal');doc.setTextColor(110,100,85);
+    walk(b.root,n=>{if(n.cut||n.pid!=null||!(n.w>0&&n.h>0))return;
+      const x=ox+n.x*sc,y=oy+n.y*sc,w=n.w*sc,h=n.h*sc,dims=fmt(n.w)+'×'+fmt(n.h);
+      for(const fsz of[7.5,6]){doc.setFontSize(fsz);const lh=fsz*.36,tw=doc.getTextWidth(dims);
+        if(h>=lh*1.4&&tw<w*.92){doc.text(dims,x+w/2,y+h/2+lh*.35,{align:'center'});return}
+        if(h>w*1.2&&w>=lh*1.4&&tw<h*.92){doc.text(dims,x+w/2+lh*.35,y+h/2,{angle:90,align:'center'});return}}});
     info.pieces.forEach(n=>{
       const p=inp.parts.find(q=>q.i===n.pid);const [r,g,bl]=hex(PAL[n.pid%12]);
       const x=ox+n.x*sc,y=oy+n.y*sc,w=n.w*sc,h=n.h*sc;

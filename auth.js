@@ -5,6 +5,8 @@
 const SUPABASE_URL='https://mjnzksbdebijqxcwqnxa.supabase.co';
 const SUPABASE_KEY='sb_publishable_2ms95xo1tt5SO2y-iwHNlQ_0EIbJa1e';
 const DOMINIO='plan-de-corte.local'; // "juan" se guarda como "juan@plan-de-corte.local"
+const INACTIVO_MIN=30; // minutos sin usar la app antes de cerrar la sesión sola
+const KEY_ACT='corte.ultimaActividad';
 
 const $=q=>document.querySelector(q);
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -28,15 +30,27 @@ function makeDb(uid){
   return {collection:()=>col,refresh};
 }
 
+function marcar(){try{localStorage.setItem(KEY_ACT,String(Date.now()))}catch(e){}}
+function caducada(){try{const t=Number(localStorage.getItem(KEY_ACT));return t>0&&Date.now()-t>INACTIVO_MIN*60000}catch(e){return false}}
+let ultimoMarcado=0;
+['pointerdown','keydown','wheel','touchstart'].forEach(ev=>addEventListener(ev,()=>{const n=Date.now();if(n-ultimoMarcado>15000){ultimoMarcado=n;marcar()}},{passive:true,capture:true}));
+async function salirPorInactividad(){try{sessionStorage.setItem('corte.aviso','1')}catch(e){}try{await sb.auth.signOut()}catch(e){}location.reload()}
+
 let started=false;
 function start(user){
   if(started)return;started=true;
   $('#login').hidden=true;document.body.classList.remove('locked');
   const e=user.email||'';
   $('#uName').textContent=e.endsWith('@'+DOMINIO)?e.slice(0,-DOMINIO.length-1):e;
+  marcar();
+  setInterval(()=>{if(caducada())salirPorInactividad()},30000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&caducada())salirPorInactividad()});
   window.startApp({uid:user.id,db:makeDb(user.id)});
 }
-function showLogin(){$('#login').hidden=false;$('#lUser').focus()}
+function showLogin(){
+  $('#login').hidden=false;$('#lUser').focus();
+  try{if(sessionStorage.getItem('corte.aviso')){sessionStorage.removeItem('corte.aviso');$('#lErr').textContent='Se cerró la sesión tras '+INACTIVO_MIN+' minutos sin uso.'}}catch(e){}
+}
 
 $('#bOut').onclick=async()=>{try{await sb.auth.signOut()}catch(e){}location.reload()};
 sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&started)location.reload()});
@@ -57,5 +71,8 @@ $('#fLogin').addEventListener('submit',async ev=>{
   }finally{b.disabled=false;b.textContent='Entrar'}
 });
 
-sb.auth.getSession().then(({data})=>{data&&data.session?start(data.session.user):showLogin()}).catch(showLogin);
+sb.auth.getSession().then(async({data})=>{
+  if(data&&data.session&&caducada()){try{sessionStorage.setItem('corte.aviso','1');await sb.auth.signOut()}catch(e){}showLogin();return}
+  data&&data.session?start(data.session.user):showLogin();
+}).catch(showLogin);
 })();
